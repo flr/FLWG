@@ -1,0 +1,29 @@
+Package: FLWG
+Type: Package
+Title: Helper Methods for Working Groups using FLR
+Version: 0.0.1
+URL: https://github.com/flr/FLWG
+BugReports: https://github.com/flr/FLWG/issues
+Authors@R:
+  c(person("Ernesto", "Jardim", email = "ernesto.jardim@ipma.pt",
+    role = "aut"),
+  person("Colin", "Millar", email = "colin.millar@ices.dk",
+    role = "aut"),
+  person("Iago", "Mosqueira", email = "iago.mosqueira@wur.nl",
+    role = c("aut", "cre")))
+Description: Helper methods for working group work and reports, creating tables and plots, and following the standards of different RFMOs and advice bodies (ICES, GFCM, ...).
+License: EUPL (>= 1.2)
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends:
+  FLCore,
+  ggplotFL
+Imports:
+  flextable,
+  icesAdvice,
+  methods,
+  stats
+Suggests:
+  testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
