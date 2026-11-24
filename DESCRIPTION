@@ -19,10 +19,13 @@ Depends:
   FLCore,
   ggplotFL
 Imports:
+  data.table,
   flextable,
+  ftExtra,
   icesAdvice,
   methods,
-  stats
+  stats,
+  utils
 Suggests:
   testthat (>= 3.0.0)
 Config/testthat/edition: 3
