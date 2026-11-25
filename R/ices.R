@@ -10,102 +10,83 @@
 #' @importFrom utils globalVariables
 NULL
 
-globalVariables(c("SSB", "ssbchange", "tacchange", "advicechange"))
+globalVariables(c(".SD", "basis", "catch", "label", "SSB", "ssbchange", "tacchange", "advicechange"))
 
-#' Catch options table as data.table or flextable
+# Label of each scenario: user labels replace or add to the defaults, matched by name
+catch_options_label <- function(basis, labels=NULL, sy, iy) {
+  lab <- c(advice="MSY approach", Fmsy="F~MSY~",
+    lFmsy="F = F~MSY lower~", uFmsy="F = F~MSY upper~", F0="F = 0",
+    Fpa="F~pa~", Flim="F~lim~", Bpa=paste0("SSB (", sy, ") = B~pa~"),
+    Blim=paste0("SSB(", sy, ")=B~lim~"),
+    MSYBtrigger=paste0("SSB(", sy, ") = MSY B~trigger~"),
+    lastF=paste0("F~", iy, "~"), rotac="Roll-over TAC")
+  if(!is.null(labels))
+    lab[names(labels)] <- labels
+  out <- unname(lab[basis])
+  out[is.na(out)] <- basis[is.na(out)]
+  out
+}
+
+#' Catch options data for ICES advice tables
 #'
-#' Computes the catch options table for a set of projections, with the basis
-#' of each scenario as rows and catch, landings, discards, F, SSB and the
-#' percentage changes as columns. As a flextable, it adds section rows,
-#' footnotes and column widths for the ICES advice sheet.
+#' Computes, for each scenario, the catch, landings, discards, F, SSB and
+#' percentage changes in the advice and TAC, as numeric values, with a label
+#' for each scenario. Pass the output to [flex_catch_options()] to build the
+#' flextable.
 #'
-#' @param runs Named list of projected `FLStock` objects, one per row of the
-#'   table, named as in `rows` of the function body.
+#' The years are fixed offsets from the final year of the `advice` run: the
+#' final year (`sy`) is `maxyear` and the year before (`fy`) is `sy - 1`. The
+#' SSB change is relative to SSB in `fy` of the `advice` run.
+#'
+#' @param runs Named list of projected `FLStock` objects, one row per run, in
+#'   the order of `runs`. It must include an `advice` run.
 #' @param advice Advice value for the catch in the advice year.
 #' @param tac TAC value for the catch in the advice year. Defaults to `advice`.
 #' @param ages Youngest and oldest ages used for total and landings F.
 #' @param discards.ages Youngest and oldest ages used for discards F.
-#' @param output Either `"data.table"` for the table or `"flextable"` for the
-#'   flextable.
-#' @param sections Named vector with the rows of the table before which each
-#'   section label is inserted. Only used when `output="flextable"`.
-#' @param footnotes List of arguments passed to [flextable::footnote()], one
-#'   list per footnote. Only used when `output="flextable"`.
-#' @param formatting List with `widths` (cm per column), `md_cols` (body columns
-#'   with markdown), `md_header_cols` (header columns with markdown) and
-#'   `valign` (header vertical alignment). Only used when `output="flextable"`.
+#' @param labels Optional named character vector of labels, matched by name to
+#'   `runs`. Names not in the default labels add a label; others replace the
+#'   default. Runs without a label keep their name.
 #'
-#' @return A `data.table` if `output="data.table"`, a `flextable` otherwise.
+#' @return A `data.table` with one row per run, with columns `basis` (run name),
+#'   `label`, and the numeric values. The attribute `meta` holds the years,
+#'   ages, advice and TAC used.
 #'
 #' @import data.table
-#' @importFrom flextable flextable footnote as_paragraph as_sub merge_h valign width
-#' @importFrom ftExtra colformat_md
 #' @export
 #' @examples
 #' \dontrun{
-#' catchOptionsTable(futs, advice=3675, ages=2:6, discards.ages=1:3)
-#' catchOptionsTable(futs, advice=3675, ages=2:6, discards.ages=1:3,
-#'   output="flextable")
+#' catch_options(runs, advice=3675, ages=2:6, discards.ages=1:3,
+#'   labels=c(extra="Scenario X"))
 #' }
-catchOptionsTable <- function(runs, advice, tac=advice, ages, discards.ages,
-  output=c("data.table", "flextable"),
-  sections=c("ICES advice basis"=1, "Other scenarios"=2),
-  footnotes=list(
-    list(i=1, j=c(2, 4, 5, 9, 11), part="header",
-      ref_symbols=c("*", "**", "^", "^^", "##"),
-      value=as_paragraph(c(
-        "Differences between the total catch and the sum of projected landings and discards result from rounding.",
-        "Including BMS landings, assuming average estimated discard rate by age 2020-2022.",
-        "SSB 2026 relative to SSB 2025.",
-        "Total catch in 2024 relative to the advice value 2024 and TAC (both 3675 tonnes).",
-        "Bpa and MSY Btrigger cannot be achieved in 2025, even with zero catches."))),
-    list(i=1, j=10, part="header", ref_symbols="#",
-      value=as_paragraph("F", as_sub("projected landings"), " and F",
-        as_sub("projected discards"), " do not add up to F", as_sub("total"),
-        " as they are calculated using different ages."))),
-  formatting=list(widths=(c(3, rep(2, 10)) / 23) * 21, md_cols="Basis",
-    md_header_cols=5:7, valign="bottom")) {
+catch_options <- function(runs, advice, tac=advice, ages, discards.ages,
+  labels=NULL) {
 
-  output <- match.arg(output)
+  if(is.null(names(runs)) || anyDuplicated(names(runs)) ||
+      !"advice" %in% names(runs))
+    stop("runs must be a uniquely named list that includes an 'advice' run")
 
-  sy <- dims(runs[[1]])$maxyear
+  sy <- dims(runs$advice)$maxyear
   fy <- ac(sy - 1)
   iy <- ac(sy - 2)
   sy <- ac(sy)
 
-  # SET catch options table rows
-  rows <- c(
-    advice = "MSY approach",
-    Fmsy = "F~MSY~",
-    lFmsy = "F = F~MSY lower~",
-#    lFmsyadvice = "F = F~MSY lower~ advice",
-    uFmsy = "F = F~MSY upper~",
-    F0 = "F = 0",
-    Fpa = "F~pa~",
-#    F05noAR = "F~p.05~ without AR",
-    Flim = "F~lim~",
-    Bpa = paste0("SSB (", sy, ") = B~pa~"),
-    Blim = paste0("SSB(", sy, ")=B~lim~"),
-    MSYBtrigger = paste0("SSB(", sy, ") = MSY B~trigger~"),
-    lastF = paste0("F~", iy, "~"),
-    rotac = "Roll-over TAC")
-
-  tabs <- lapply(runs[names(rows)], function(x) {
+  tabs <- lapply(runs, function(x) {
     model.frame(FLQuants(
       c(metrics(window(x, start=fy, end=fy),
-        list(catch=catch, wanted=landings, unwanted=discards, F=fbar,
+        list(catch=catch, landings=landings, discards=discards, F=fbar,
         Fwanted=function(z) Fwanted(z, ages),
         Funwanted=function(z) Funwanted(z, discards.ages))),
       metrics(window(x, start=sy, end=sy),
         list(SSB=ssb)))), drop=TRUE)
-    }
-  )
+  })
 
-  # COMBINE as single table
   tab <- rbindlist(tabs, idcol="basis")
+  tab[, label := catch_options_label(basis, labels, sy, iy)]
+  setcolorder(tab, c("basis", "label"))
 
   # ADD SSB change, 100 - (old / new) * 100
-  ssbfy <- c(ssb(runs[[1]])[, ac(fy)])
+  ssbfy <- c(ssb(runs$advice)[, fy])
   tab[, ssbchange:=(SSB - ssbfy) / ssbfy * 100]
 
   # ADD TAC change
@@ -115,38 +96,104 @@ catchOptionsTable <- function(runs, advice, tac=advice, ages, discards.ages,
   tab[, advicechange:=(catch - c(advice)) / c(advice) * 100]
 
   # FIX zeroes
-  tab[, (2:11) := lapply(.SD, function(x)
-    ifelse(abs(x) < 0.0001, 0, x)), .SDcols=2:11]
+  num <- c("catch", "landings", "discards", "F", "Fwanted", "Funwanted",
+    "SSB", "ssbchange", "tacchange", "advicechange")
+  tab[, (num) := lapply(.SD, function(x)
+    ifelse(abs(x) < 0.0001, 0, x)), .SDcols=num]
 
-  tab$basis <- rows
+  setattr(tab, "meta", list(fy=fy, sy=sy, ages=ages,
+    discards.ages=discards.ages, advice=advice, tac=tac))
 
-  # ROUND values and format F
-  tab[, c('catch', 'wanted', 'unwanted', 'SSB') := lapply(.SD, round,
-    digits=0), .SDcols = c('catch', 'wanted', 'unwanted', 'SSB')]
-  tab[, c('ssbchange', 'tacchange', 'advicechange') := lapply(.SD, round,
-    digits=2), .SDcols = c('ssbchange', 'tacchange', 'advicechange')]
-  tab[, c('F', 'Fwanted', 'Funwanted') := lapply(.SD, table_numbers),
-      .SDcols = c('F', 'Fwanted', 'Funwanted')]
+  return(tab[])
+}
 
-  cnms <- c("Basis", "Total catch (FY)", "Projected landings (FY)",
-    "Projected discards (FY)", "F~total~ (ages AGES) (FY)",
-    "F~projected\\ landings~ (ages AGES) (FY)",
-    "F~projected\\ discards~ (ages DISC) (FY)", "SSB (SY)", "% SSB change",
-    "% TAC change", "% advice change")
+# Formatted character table of the catch options, with headers filled from meta
+catch_options_text <- function(tab) {
 
-  cnms <- gsub("FY", fy, cnms)
-  cnms <- gsub("SY", sy, cnms)
-  cnms <- gsub("AGES", paste0(ages[1], "-", ages[2]), cnms)
-  cnms <- gsub("DISC", paste0(discards.ages[1], "-", discards.ages[2]), cnms)
+  meta <- attr(tab, "meta")
+  if(is.null(meta))
+    stop("x must be the output of catch_options()")
 
-  setnames(tab, cnms)
+  fy <- meta$fy
+  sy <- meta$sy
+  ag <- paste(range(meta$ages), collapse="-")
+  dag <- paste(range(meta$discards.ages), collapse="-")
 
-  if(output == "data.table")
-    return(tab)
+  whole <- function(x) format(round(x), scientific=FALSE, trim=TRUE)
+  pct <- function(x) {
+    x <- round(x, 2)
+    x[x == 0] <- 0
+    sprintf("%.2f", x)
+  }
+
+  out <- data.frame(Basis=tab$label,
+    catch=whole(tab$catch), landings=whole(tab$landings),
+    discards=whole(tab$discards),
+    F_total=table_numbers(tab$F), F_landings=table_numbers(tab$Fwanted),
+    F_discards=table_numbers(tab$Funwanted),
+    SSB=whole(tab$SSB), ssbchange=pct(tab$ssbchange),
+    tacchange=pct(tab$tacchange), advicechange=pct(tab$advicechange),
+    stringsAsFactors=FALSE)
+
+  names(out) <- c("Basis",
+    paste0("Total catch (", fy, ")"),
+    paste0("Projected landings (", fy, ")"),
+    paste0("Projected discards (", fy, ")"),
+    paste0("F~total~ (ages ", ag, ") (", fy, ")"),
+    paste0("F~projected\\ landings~ (ages ", ag, ") (", fy, ")"),
+    paste0("F~projected\\ discards~ (ages ", dag, ") (", fy, ")"),
+    paste0("SSB (", sy, ")"), "% SSB change", "% TAC change", "% advice change")
+
+  return(out)
+}
+
+#' ICES format for catch options flextables
+#'
+#' Sections, footnotes and widths of the ICES advice sheet table. Footnotes are
+#' project specific, so they are empty by default: pass them as a list of
+#' arguments for [flextable::footnote()], one list per footnote.
+#'
+#' @param footnotes List of arguments for [flextable::footnote()].
+#'
+#' @return A list with elements `sections`, `footnotes` and `formatting`.
+#'
+#' @export
+#' @examples
+#' format_catch_options()
+format_catch_options <- function(footnotes=list()) {
+  list(
+    sections=c("ICES advice basis"=1, "Other scenarios"=2),
+    footnotes=footnotes,
+    formatting=list(widths=(c(3, rep(2, 10)) / 23) * 21, md_cols="Basis",
+      md_header_cols=5:7, valign="bottom"))
+}
+
+#' Flextable of catch options
+#'
+#' Builds the flextable of the output of [catch_options()], with the number
+#' formatting, section rows, footnotes, markdown columns and widths given by
+#' `format`.
+#'
+#' @param x Output of [catch_options()].
+#' @param format List from [format_catch_options()], or a list with the
+#'   same elements.
+#'
+#' @return A `flextable` object.
+#'
+#' @import flextable
+#' @importFrom ftExtra colformat_md
+#' @export
+#' @examples
+#' \dontrun{
+#' flex_catch_options(catch_options(runs, advice=3675, ages=2:6,
+#'   discards.ages=1:3), format_catch_options())
+#' }
+flex_catch_options <- function(x, format) {
+
+  x <- catch_options_text(x)
 
   # ADD rows for sections, before the given rows of the table
-  x <- as.data.frame(tab)
-  sections <- sections[order(sections)]
+  sections <- sort(format$sections)
   idx <- seq_len(nrow(x))
   for(k in rev(seq_along(sections)))
     idx <- append(idx, NA, after=sections[k] - 1)
@@ -155,26 +202,37 @@ catchOptionsTable <- function(runs, advice, tac=advice, ages, discards.ages,
   sec <- which(is.na(idx))
   x[sec, 1] <- names(sections)
 
-  # CONVERT to flextable
   ft <- flextable(x)
 
-  # ADD footnotes
-  for(fn in footnotes)
+  # SPLIT footnotes by cell and ADD them left to right
+  notes <- list()
+  for(fn in format$footnotes) {
+    n <- length(fn$j)
+    if(n > 1 && length(fn$ref_symbols) == n && length(fn$value) == n) {
+      for(k in seq_len(n))
+        notes[[length(notes) + 1]] <- list(i=fn$i, j=fn$j[k], part=fn$part,
+          ref_symbols=fn$ref_symbols[k],
+          value=structure(fn$value[k], class="paragraph"))
+    }
+    else
+      notes[[length(notes) + 1]] <- fn
+  }
+  notes <- notes[order(vapply(notes, function(fn) min(fn$j), numeric(1)))]
+  for(fn in notes)
     ft <- do.call(footnote, c(list(ft), fn))
 
   # MERGE section rows
   for(s in sec)
     ft <- merge_h(ft, i=s, part="body")
 
-  # SET vertical alignment and markdown columns
-  md_cols <- formatting$md_cols
-  md_header_cols <- formatting$md_header_cols
-  ft <- valign(ft, valign=formatting$valign, part="header")
+  # SET vertical alignment, markdown columns and widths
+  f <- format$formatting
+  md_cols <- f$md_cols
+  md_header_cols <- f$md_header_cols
+  ft <- valign(ft, valign=f$valign, part="header")
   ft <- colformat_md(ft, j=!!md_cols)
   ft <- colformat_md(ft, j=!!md_header_cols, part="header")
-
-  # SET column widths
-  ft <- width(ft, seq_len(ncol(x)), formatting$widths, unit="cm")
+  ft <- width(ft, seq_len(ncol(x)), f$widths, unit="cm")
 
   return(ft)
 }
@@ -186,38 +244,59 @@ catchOptionsTable <- function(runs, advice, tac=advice, ages, discards.ages,
 #'
 #' @param run An `FLStock` run object.
 #' @param fy Final year of the run. Defaults to `dims(run)$maxyear`.
+#' @param ages Youngest and oldest ages of the F label.
+#' @param recruit.age Age of the recruitment label.
+#' @param notes Character vector with one note per row, in the order of the
+#'   table rows (F, SSB ay, SSB iy, R, catch, landings, discards). The tokens
+#'   `{ay}` and `{iy}` are replaced by the years of the table. Defaults to empty
+#'   notes.
 #'
-#' @return A `data.frame` with columns `Variable` and `Value`.
+#' @return A `data.table` with columns `Variable`, `Value` and `Notes`.
 #'
+#' @import data.table
 #' @export
 #' @examples
 #' \dontrun{
-#' interimTable(run)
+#' interim_table(run)
 #' }
-interimTable <- function(run, fy=dims(run)$maxyear) {
+interim_table <- function(run, fy=dims(run)$maxyear, ages=2:6, recruit.age=0,
+  notes=NULL) {
 
   ay <- ac(fy - 2)
   iy <- ac(fy - 1)
 
-  tabs <- FLQuants(
-  `F~ages\\ 2-6~ (ay)`=fbar(run)[, ay],
-  `SSB (iy)`=ssb(run)[, iy],
-  `R~age\\ 0~ (ay, iy)`=rec(run)[, ay],
-  `Total catch (ay)`=catch(run)[, ay],
-  `Projected landings (ay)`=landings(run)[, ay],
-  `Projected discards (ay)`=discards(run)[, ay])
-
-  names(tabs) <- gsub("iy", iy, names(tabs))
-  names(tabs) <- gsub("ay", ay, names(tabs))
+  tabs <- FLQuants(stats::setNames(list(
+    fbar(run)[, ay],
+    ssb(run)[, ay],
+    ssb(run)[, iy],
+    rec(run)[, ay],
+    catch(run)[, ay],
+    landings(run)[, ay],
+    discards(run)[, ay]),
+    c(paste0("F~ages\\ ", paste(range(ages), collapse="-"), "~ (", ay, ")"),
+      paste0("Spawning-stock biomass (SSB; ", ay, ")"),
+      paste0("SSB (", iy, ")"),
+      paste0("R~age\\ ", recruit.age, "~ (", ay, ", ", iy, ")"),
+      paste0("Total catch (", ay, ")"),
+      paste0("Projected landings (", ay, ")"),
+      paste0("Projected discards (", ay, ")"))))
 
   tab <- lapply(tabs, c)
-  tab <- data.frame(Variable=names(tab), Value=unlist(tab), row.names=NULL)
+  val <- unlist(tab)
 
-  # ROUND first row with icesRound
-  tab[1, "Value"] <- icesAdvice::icesRound(as.numeric(tab[1, "Value"]))
+  # ROUND first row with icesRound, others with round and a space as big mark
+  val <- c(icesAdvice::icesRound(val[1]),
+    format(round(val[-1]), big.mark=" ", scientific=FALSE, trim=TRUE))
 
-  # ROUND others
-  tab[2:6, "Value"] <- round(as.numeric(tab[2:6, "Value"]))
+  # ADD notes, with years filled in
+  if(is.null(notes))
+    notes <- rep("", length(val))
+  if(length(notes) != length(val))
+    stop("notes must have one entry per row (", length(val), ")")
+  notes <- gsub("{ay}", ay, notes, fixed=TRUE)
+  notes <- gsub("{iy}", iy, notes, fixed=TRUE)
+
+  tab <- data.table(Variable=names(tab), Value=val, Notes=notes)
 
   return(tab)
 }

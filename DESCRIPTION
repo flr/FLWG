@@ -11,16 +11,15 @@ Authors@R:
     role = "aut"),
   person("Iago", "Mosqueira", email = "iago.mosqueira@wur.nl",
     role = c("aut", "cre")))
-Description: Helper methods for working group work and reports, creating tables and plots, and following the standards of different RFMOs and advice bodies (ICES, GFCM, ...).
+Description: Helper methods to convert FLR objects to flextable tables, and to build ICES advice tables for working group reports.
 License: EUPL (>= 1.2)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends:
   FLCore,
-  ggplotFL
+  flextable
 Imports:
   data.table,
-  flextable,
   ftExtra,
   icesAdvice,
   methods,

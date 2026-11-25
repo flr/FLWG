@@ -19,8 +19,7 @@
 #' @name as_flextable
 #' @aliases as_flextable-methods
 #' @import FLCore
-#' @import ggplotFL
-#' @importFrom flextable as_flextable autofit flextable set_header_df merge_h align
+#' @import flextable
 #' @importFrom methods is setGeneric setMethod
 #' @export
 
@@ -41,6 +40,10 @@ setGeneric("as_flextable", function(x, ...) standardGeneric("as_flextable"),
 
 setMethod("as_flextable", signature(x="FLQuant"),
   function(x, formatter=table_numbers) {
+
+    # CHECK single unit, season and area
+    if(any(dim(x)[3:5] != 1))
+      stop("FLQuant must have a single unit, season and area")
 
     # FORMAT number
     fmt <- formatter
